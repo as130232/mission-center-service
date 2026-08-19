@@ -9,10 +9,10 @@
         <relativePath /> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.example</groupId>
-    <artifactId>demo</artifactId>
+    <artifactId>mission-center-service</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>demo</name>
-    <description>Demo project for Spring Boot</description>
+    <name>mission-center-service</name>
+    <description>A 30-day new-user mission center service built with Spring Boot, MySQL, Redis and RocketMQ</description>
     <url />
 
     <properties>
