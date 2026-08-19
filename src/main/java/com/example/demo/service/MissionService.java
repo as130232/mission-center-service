@@ -7,6 +7,7 @@ import com.example.demo.entity.*;
 import com.example.demo.enums.EventType;
 import com.example.demo.enums.MissionStatus;
 import com.example.demo.enums.MissionType;
+import com.example.demo.exception.NotFoundException;
 import com.example.demo.producer.EventProducer;
 import com.example.demo.repository.*;
 import org.springframework.cache.annotation.CacheEvict;
@@ -15,7 +16,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.Arrays;
 import java.util.List;
 
 @Service
@@ -72,7 +72,7 @@ public class MissionService {
     public void handleLaunchGame(String username, Long gameId) {
         User user = findOrCreateUser(username);
         gameRepository.findById(gameId)
-                .orElseThrow(() -> new IllegalArgumentException("Game not found: " + gameId));
+                .orElseThrow(() -> new NotFoundException("Game not found: " + gameId));
         initMissionsIfAbsent(user.getId());
 
         gameLaunchRecordRepository.save(new GameLaunchRecord(user.getId(), gameId));
@@ -88,7 +88,7 @@ public class MissionService {
     public void handlePlay(String username, Long gameId, int score) {
         User user = findOrCreateUser(username);
         gameRepository.findById(gameId)
-                .orElseThrow(() -> new IllegalArgumentException("Game not found: " + gameId));
+                .orElseThrow(() -> new NotFoundException("Game not found: " + gameId));
         initMissionsIfAbsent(user.getId());
 
         eventProducer.sendPlayEvent(MissionEvent.of(EventType.PLAY, username, user.getId(), gameId, score));
@@ -100,7 +100,7 @@ public class MissionService {
     @Transactional(readOnly = true)
     public MissionCenterResponse getMissions(String username) {
         User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new IllegalArgumentException("User not found: " + username));
+                .orElseThrow(() -> new NotFoundException("User not found: " + username));
 
         List<MissionView> views = missionRepository.findByUserId(user.getId())
                 .stream()
