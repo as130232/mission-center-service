@@ -124,6 +124,10 @@ public class MissionService {
     @CacheEvict(value = "missions", key = "#username")
     @Transactional
     public void handlePlayEvent(String username, Long userId, Long gameId, int score) {
+        // Lock the user row first: play events are consumed by multiple threads,
+        // so this serializes processing per user and keeps the session count accurate.
+        User user = userRepository.findByIdForUpdate(userId).orElseThrow();
+
         gamesPlayRecordRepository.save(new GamesPlayRecord(userId, gameId, score));
 
         long sessions = gamesPlayRecordRepository.countByUserId(userId);
@@ -133,7 +137,6 @@ public class MissionService {
         int progress = (sessions >= 3 && totalScore > 1000) ? 3 : (int) Math.min(sessions, 2);
         updateMission(userId, MissionType.PLAY_3_SESSIONS_1000, progress);
 
-        User user = userRepository.findById(userId).orElseThrow();
         checkAndGrantReward(user);
     }
 
@@ -163,6 +166,7 @@ public class MissionService {
                 .ifPresent(m -> {
                     m.updateProgress(newProgress);
                     missionRepository.save(m);
+                    
                 });
     }
 
