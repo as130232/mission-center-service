@@ -8,8 +8,10 @@ import com.example.demo.exception.NotFoundException;
 import com.example.demo.producer.EventProducer;
 import com.example.demo.repository.*;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +31,7 @@ public class MissionService {
     private final GamesPlayRecordRepository gamesPlayRecordRepository;
     private final MissionRepository missionRepository;
     private final EventProducer eventProducer;
+    private final StringRedisTemplate stringRedisTemplate;
 
     public MissionService(UserRepository userRepository,
                           LoginRecordRepository loginRecordRepository,
@@ -36,7 +39,8 @@ public class MissionService {
                           GameLaunchRecordRepository gameLaunchRecordRepository,
                           GamesPlayRecordRepository gamesPlayRecordRepository,
                           MissionRepository missionRepository,
-                          EventProducer eventProducer) {
+                          EventProducer eventProducer,
+                          @Autowired(required = false) StringRedisTemplate stringRedisTemplate) {
         this.userRepository = userRepository;
         this.loginRecordRepository = loginRecordRepository;
         this.gameRepository = gameRepository;
@@ -44,6 +48,7 @@ public class MissionService {
         this.gamesPlayRecordRepository = gamesPlayRecordRepository;
         this.missionRepository = missionRepository;
         this.eventProducer = eventProducer;
+        this.stringRedisTemplate = stringRedisTemplate;
     }
 
     // ── Login ─────────────────────────────────────────────────────────────────
@@ -73,9 +78,10 @@ public class MissionService {
         User user = getUser(username);
         gameRepository.findById(gameId)
                 .orElseThrow(() -> new NotFoundException("Game not found: " + gameId));
-        initMissionsIfAbsent(user.getId());
 
-        gameLaunchRecordRepository.save(new GameLaunchRecord(user.getId(), gameId));
+        if (!gameLaunchRecordRepository.existsByUserIdAndGameId(user.getId(), gameId)) {
+            gameLaunchRecordRepository.save(new GameLaunchRecord(user.getId(), gameId));
+        }
 
         long distinctGames = gameLaunchRecordRepository.countDistinctGamesByUserId(user.getId());
         updateMission(user.getId(), MissionType.LAUNCH_3_GAMES, (int) Math.min(distinctGames, 3));
@@ -89,7 +95,6 @@ public class MissionService {
         User user = getUser(username);
         gameRepository.findById(gameId)
                 .orElseThrow(() -> new NotFoundException("Game not found: " + gameId));
-        initMissionsIfAbsent(user.getId());
 
         eventProducer.sendPlayEvent(MissionEvent.of(EventType.PLAY, username, user.getId(), gameId, score));
     }
@@ -131,8 +136,18 @@ public class MissionService {
 
         gamesPlayRecordRepository.save(new GamesPlayRecord(userId, gameId, score));
 
-        long sessions = gamesPlayRecordRepository.countByUserId(userId);
-        int totalScore = gamesPlayRecordRepository.sumScoreByUserId(userId);
+        long sessions;
+        int totalScore;
+
+        // Fast-path: use Redis atomic hash counters to eliminate O(N) DB aggregates
+        if (stringRedisTemplate != null) {
+            String statsKey = "user:" + userId + ":play_stats";
+            sessions = stringRedisTemplate.opsForHash().increment(statsKey, "sessions", 1);
+            totalScore = stringRedisTemplate.opsForHash().increment(statsKey, "score", score).intValue();
+        } else {
+            sessions = gamesPlayRecordRepository.countByUserId(userId);
+            totalScore = gamesPlayRecordRepository.sumScoreByUserId(userId);
+        }
 
         // Both conditions must hold: >= 3 sessions AND total score > 1000
         int progress = (sessions >= 3 && totalScore > 1000) ? 3 : (int) Math.min(sessions, 2);

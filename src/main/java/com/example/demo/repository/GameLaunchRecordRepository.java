@@ -9,4 +9,6 @@ public interface GameLaunchRecordRepository extends JpaRepository<GameLaunchReco
 
     @Query("SELECT COUNT(DISTINCT r.gameId) FROM GameLaunchRecord r WHERE r.userId = :userId")
     long countDistinctGamesByUserId(@Param("userId") Long userId);
+
+    boolean existsByUserIdAndGameId(Long userId, Long gameId);
 }
