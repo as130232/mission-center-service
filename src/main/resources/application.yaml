@@ -1,9 +1,22 @@
 spring:
   application:
     name: mission-center-service
+  datasource:
+    url: jdbc:mysql://localhost:3306/taskdb?useSSL=false&serverTimezone=Asia/Taipei&characterEncoding=utf8&allowPublicKeyRetrieval=true
+    username: taskuser
+    password: taskpass
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: none
+    show-sql: true
+    database-platform: org.hibernate.dialect.MySQL8Dialect
+  data:
+    redis:
+      host: localhost
+      port: 6379
 
-# define mysql properties here
-
-# define redis properties here
-
-# define rocketmq properties here
+rocketmq:
+  name-server: localhost:9876
+  producer:
+    group: mission-center-producer
