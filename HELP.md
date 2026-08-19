@@ -171,8 +171,20 @@ A second `GET /missions` within the TTL is served straight from Redis without to
 - Inspect messages in the console at **http://localhost:8088**.
 - **`No route info of this topic: mission-events`** on `/play`: the broker hasn't registered
   with the namesrv yet, or advertises an unreachable address. `broker.conf` sets
-  `brokerIP1 = 127.0.0.1` and `autoCreateTopicEnable = true` to avoid this; if it still
-  happens right after startup, wait ~30s for the broker to register and retry.
+  `brokerIP1 = 127.0.0.1` and `autoCreateTopicEnable = true` so the topic auto-creates once the
+  broker is up. Check registration with:
+
+  ```bash
+  docker exec rocketmq-broker sh mqadmin clusterList -n rocketmq-namesrv:9876   # expect a broker-a row
+  ```
+
+  On a fresh `docker compose up -d` the broker occasionally stalls on cold start and never
+  registers (a known RocketMQ quirk on Apple-Silicon/emulated Docker). If the command above shows
+  no broker, just restart it and wait ~15–30s:
+
+  ```bash
+  docker compose restart rocketmq-broker
+  ```
 
 ---
 
