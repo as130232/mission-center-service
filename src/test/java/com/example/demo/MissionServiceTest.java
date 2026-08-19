@@ -242,6 +242,24 @@ class MissionServiceTest {
                 .hasMessageContaining("99");
     }
 
+    @Test
+    void handleLaunchGame_unknownUser_throwsNotFoundException() {
+        when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> missionService.handleLaunchGame("ghost", 1L))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessageContaining("ghost");
+    }
+
+    @Test
+    void handlePlay_unknownUser_throwsNotFoundException() {
+        when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> missionService.handlePlay("ghost", 1L, 100))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessageContaining("ghost");
+    }
+
     // ── Helper ────────────────────────────────────────────────────────────────
 
     private LoginRecord loginRecord(LocalDate date) {

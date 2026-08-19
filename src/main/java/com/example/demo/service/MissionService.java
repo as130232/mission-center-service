@@ -69,7 +69,7 @@ public class MissionService {
     @CacheEvict(value = "missions", key = "#username")
     @Transactional
     public void handleLaunchGame(String username, Long gameId) {
-        User user = findOrCreateUser(username);
+        User user = getUser(username);
         gameRepository.findById(gameId)
                 .orElseThrow(() -> new NotFoundException("Game not found: " + gameId));
         initMissionsIfAbsent(user.getId());
@@ -85,7 +85,7 @@ public class MissionService {
 
     @Transactional
     public void handlePlay(String username, Long gameId, int score) {
-        User user = findOrCreateUser(username);
+        User user = getUser(username);
         gameRepository.findById(gameId)
                 .orElseThrow(() -> new NotFoundException("Game not found: " + gameId));
         initMissionsIfAbsent(user.getId());
@@ -98,8 +98,7 @@ public class MissionService {
     @Cacheable(value = "missions", key = "#username")
     @Transactional(readOnly = true)
     public MissionCenterResponse getMissions(String username) {
-        User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new NotFoundException("User not found: " + username));
+        User user = getUser(username);
 
         List<MissionView> views = missionRepository.findByUserId(user.getId())
                 .stream()
@@ -143,9 +142,15 @@ public class MissionService {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
+    // Only login bootstraps a user; gameplay endpoints require an existing one.
     private User findOrCreateUser(String username) {
         return userRepository.findByUsername(username)
                 .orElseGet(() -> userRepository.save(new User(username)));
+    }
+
+    private User getUser(String username) {
+        return userRepository.findByUsername(username)
+                .orElseThrow(() -> new NotFoundException("User not found: " + username));
     }
 
     private void initMissionsIfAbsent(Long userId) {
