@@ -2,12 +2,12 @@ package com.example.demo.consumer;
 
 import com.example.demo.dto.MissionEvent;
 import com.example.demo.service.MissionService;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.rocketmq.spring.annotation.RocketMQMessageListener;
 import org.apache.rocketmq.spring.core.RocketMQListener;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+@Slf4j
 @Component
 @RocketMQMessageListener(
         topic = "mission-events",
@@ -15,8 +15,6 @@ import org.springframework.stereotype.Component;
         consumerGroup = "mission-play-consumer"
 )
 public class PlayEventConsumer implements RocketMQListener<MissionEvent> {
-
-    private static final Logger log = LoggerFactory.getLogger(PlayEventConsumer.class);
 
     private final MissionService missionService;
 

@@ -3,11 +3,11 @@ package com.example.demo.service;
 import com.example.demo.dto.*;
 import com.example.demo.entity.*;
 import com.example.demo.enums.EventType;
-import com.example.demo.enums.MissionStatus;
 import com.example.demo.enums.MissionType;
 import com.example.demo.exception.NotFoundException;
 import com.example.demo.producer.EventProducer;
 import com.example.demo.repository.*;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.List;
 
+@Slf4j
 @Service
 public class MissionService {
 
@@ -145,7 +146,11 @@ public class MissionService {
     // Only login bootstraps a user; gameplay endpoints require an existing one.
     private User findOrCreateUser(String username) {
         return userRepository.findByUsername(username)
-                .orElseGet(() -> userRepository.save(new User(username)));
+                .orElseGet(() -> {
+                    User created = userRepository.save(new User(username));
+                    log.info("Created new user '{}' (id={})", username, created.getId());
+                    return created;
+                });
     }
 
     private User getUser(String username) {
@@ -170,9 +175,12 @@ public class MissionService {
     private void updateMission(Long userId, MissionType type, int newProgress) {
         missionRepository.findByUserIdAndMissionType(userId, type)
                 .ifPresent(m -> {
+                    boolean wasCompleted = m.isCompleted();
                     m.updateProgress(newProgress);
                     missionRepository.save(m);
-
+                    if (!wasCompleted && m.isCompleted()) {
+                        log.info("Mission {} completed for userId={}", type, userId);
+                    }
                 });
     }
 
@@ -186,6 +194,8 @@ public class MissionService {
         if (allCompleted) {
             user.grantReward(REWARD_POINTS);
             userRepository.save(user);
+            log.info("All missions completed for userId={}, granted {} reward points",
+                    user.getId(), REWARD_POINTS);
         }
     }
 
