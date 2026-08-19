@@ -17,7 +17,7 @@ public class MissionController {
 
     @PostMapping("/login")
     public ResponseEntity<Void> login(@Valid @RequestBody LoginRequest request) {
-        missionService.handleLogin(request.username());
+        missionService.handleLogin(request.username(), request.date());
         return ResponseEntity.ok().build();
     }
 

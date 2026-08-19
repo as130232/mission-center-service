@@ -57,7 +57,7 @@ class MissionServiceTest {
         playMission   = new Mission(USER_ID, MissionType.PLAY_3_SESSIONS_1000, 3);
 
         when(userRepository.findByUsername(USERNAME)).thenReturn(Optional.of(user));
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
         when(missionRepository.findByUserIdAndMissionType(USER_ID, MissionType.LOGIN_3_DAYS))
                 .thenReturn(Optional.of(loginMission));
@@ -80,7 +80,7 @@ class MissionServiceTest {
         when(loginRecordRepository.findByUserIdOrderByLoginDateDesc(USER_ID))
                 .thenReturn(List.of(loginRecord(today)));
 
-        missionService.handleLogin(USERNAME);
+        missionService.handleLogin(USERNAME, null);
 
         assertThat(loginMission.getProgress()).isEqualTo(1);
         assertThat(loginMission.isCompleted()).isFalse();
@@ -97,7 +97,7 @@ class MissionServiceTest {
                         loginRecord(today.minusDays(1)),
                         loginRecord(today.minusDays(2))));
 
-        missionService.handleLogin(USERNAME);
+        missionService.handleLogin(USERNAME, null);
 
         assertThat(loginMission.getProgress()).isEqualTo(3);
         assertThat(loginMission.isCompleted()).isTrue();
@@ -114,7 +114,7 @@ class MissionServiceTest {
                         loginRecord(today),
                         loginRecord(today.minusDays(3))));
 
-        missionService.handleLogin(USERNAME);
+        missionService.handleLogin(USERNAME, null);
 
         assertThat(loginMission.getProgress()).isEqualTo(1);
     }
@@ -127,11 +127,26 @@ class MissionServiceTest {
         when(loginRecordRepository.findByUserIdOrderByLoginDateDesc(USER_ID))
                 .thenReturn(List.of(loginRecord(today)));
 
-        missionService.handleLogin(USERNAME);
+        missionService.handleLogin(USERNAME, null);
 
         // No new record saved
         verify(loginRecordRepository, never()).save(any(LoginRecord.class));
         assertThat(loginMission.getProgress()).isEqualTo(1);
+    }
+
+    @Test
+    void handleLogin_withExplicitDate_recordsThatDate() {
+        LocalDate backdated = LocalDate.now().minusDays(2);
+        when(loginRecordRepository.existsByUserIdAndLoginDate(USER_ID, backdated)).thenReturn(false);
+        when(loginRecordRepository.save(any())).thenReturn(null);
+        when(loginRecordRepository.findByUserIdOrderByLoginDateDesc(USER_ID))
+                .thenReturn(List.of(loginRecord(backdated)));
+
+        missionService.handleLogin(USERNAME, backdated);
+
+        // saved with the supplied date; streak anchored on today so a past-only login is 0
+        verify(loginRecordRepository).save(any(LoginRecord.class));
+        assertThat(loginMission.getProgress()).isEqualTo(0);
     }
 
     // ── Play: double condition (sessions ≥ 3 AND score > 1000) ───────────────

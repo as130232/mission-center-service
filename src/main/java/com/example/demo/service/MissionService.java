@@ -49,13 +49,14 @@ public class MissionService {
 
     @CacheEvict(value = "missions", key = "#username")
     @Transactional
-    public void handleLogin(String username) {
+    public void handleLogin(String username, LocalDate loginDate) {
         User user = findOrCreateUser(username);
         initMissionsIfAbsent(user.getId());
 
-        LocalDate today = LocalDate.now();
-        if (!loginRecordRepository.existsByUserIdAndLoginDate(user.getId(), today)) {
-            loginRecordRepository.save(new LoginRecord(user.getId(), today));
+        // loginDate is only supplied by tests to simulate consecutive days; otherwise today.
+        LocalDate date = (loginDate != null) ? loginDate : LocalDate.now();
+        if (!loginRecordRepository.existsByUserIdAndLoginDate(user.getId(), date)) {
+            loginRecordRepository.save(new LoginRecord(user.getId(), date));
         }
 
         int streak = calculateLoginStreak(user.getId());
@@ -166,7 +167,7 @@ public class MissionService {
                 .ifPresent(m -> {
                     m.updateProgress(newProgress);
                     missionRepository.save(m);
-                    
+
                 });
     }
 
