@@ -206,10 +206,13 @@ public class MissionService {
                 .map(LoginRecord::getLoginDate)
                 .toList();
 
-        if (dates.isEmpty() || !dates.get(0).equals(LocalDate.now())) {
+        if (dates.isEmpty()) {
             return 0;
         }
 
+        // Count the consecutive run ending at the most recent login. This mission is a one-time
+        // achievement (3 consecutive days within the 30-day window), not a live "current" streak,
+        // so we anchor on the latest login rather than requiring it to be today.
         int streak = 1;
         for (int i = 1; i < dates.size(); i++) {
             if (dates.get(i - 1).minusDays(1).equals(dates.get(i))) {

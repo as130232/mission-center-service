@@ -144,9 +144,9 @@ class MissionServiceTest {
 
         missionService.handleLogin(USERNAME, backdated);
 
-        // saved with the supplied date; streak anchored on today so a past-only login is 0
+        // saved with the supplied date; a single login is a streak of 1 (anchored on latest login)
         verify(loginRecordRepository).save(any(LoginRecord.class));
-        assertThat(loginMission.getProgress()).isEqualTo(0);
+        assertThat(loginMission.getProgress()).isEqualTo(1);
     }
 
     // ── Play: double condition (sessions ≥ 3 AND score > 1000) ───────────────
