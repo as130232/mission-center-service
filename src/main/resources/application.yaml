@@ -20,3 +20,9 @@ rocketmq:
   name-server: localhost:9876
   producer:
     group: mission-center-producer
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
