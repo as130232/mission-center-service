@@ -1,9 +1,6 @@
 package com.example.demo.controller;
 
-import com.example.demo.dto.LaunchGameRequest;
-import com.example.demo.dto.LoginRequest;
-import com.example.demo.dto.MissionCenterResponse;
-import com.example.demo.dto.PlayRequest;
+import com.example.demo.dto.*;
 import com.example.demo.service.MissionService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -39,5 +36,10 @@ public class MissionController {
     @GetMapping("/missions")
     public ResponseEntity<MissionCenterResponse> getMissions(@RequestParam String username) {
         return ResponseEntity.ok(missionService.getMissions(username));
+    }
+
+    @GetMapping("/games")
+    public ResponseEntity<GameResponse> getGames() {
+        return ResponseEntity.ok(missionService.getGames());
     }
 }

@@ -1,8 +1,6 @@
 package com.example.demo.service;
 
-import com.example.demo.dto.MissionCenterResponse;
-import com.example.demo.dto.MissionEvent;
-import com.example.demo.dto.MissionView;
+import com.example.demo.dto.*;
 import com.example.demo.entity.*;
 import com.example.demo.enums.EventType;
 import com.example.demo.enums.MissionStatus;
@@ -110,6 +108,17 @@ public class MissionService {
         return new MissionCenterResponse(username, views, user.isRewardGranted(), user.getRewardPoints());
     }
 
+
+    // ── Get games (cached) ─────────────────────────────────────────────────
+
+    // single read + cached, so no service-level transaction needed
+    @Cacheable(value = "games")
+    public GameResponse getGames() {
+        List<GameView> games = gameRepository.findAll().stream().map(GameView::from).toList();
+        return new GameResponse(games);
+    }
+
+
     // ── Shared: called by consumer after processing a PLAY event ─────────────
 
     @CacheEvict(value = "missions", key = "#username")
@@ -136,7 +145,8 @@ public class MissionService {
     }
 
     private void initMissionsIfAbsent(Long userId) {
-        record MissionDef(MissionType type, int target) {}
+        record MissionDef(MissionType type, int target) {
+        }
         List<MissionDef> defs = List.of(
                 new MissionDef(MissionType.LOGIN_3_DAYS, 3),
                 new MissionDef(MissionType.LAUNCH_3_GAMES, 3),
