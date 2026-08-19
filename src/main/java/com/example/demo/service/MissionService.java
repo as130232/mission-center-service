@@ -1,0 +1,193 @@
+package com.example.demo.service;
+
+import com.example.demo.dto.MissionCenterResponse;
+import com.example.demo.dto.MissionEvent;
+import com.example.demo.dto.MissionView;
+import com.example.demo.entity.*;
+import com.example.demo.enums.EventType;
+import com.example.demo.enums.MissionStatus;
+import com.example.demo.enums.MissionType;
+import com.example.demo.producer.EventProducer;
+import com.example.demo.repository.*;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.List;
+
+@Service
+public class MissionService {
+
+    private static final int REWARD_POINTS = 777;
+
+    private final UserRepository userRepository;
+    private final LoginRecordRepository loginRecordRepository;
+    private final GameRepository gameRepository;
+    private final GameLaunchRecordRepository gameLaunchRecordRepository;
+    private final GamesPlayRecordRepository gamesPlayRecordRepository;
+    private final MissionRepository missionRepository;
+    private final EventProducer eventProducer;
+
+    public MissionService(UserRepository userRepository,
+                          LoginRecordRepository loginRecordRepository,
+                          GameRepository gameRepository,
+                          GameLaunchRecordRepository gameLaunchRecordRepository,
+                          GamesPlayRecordRepository gamesPlayRecordRepository,
+                          MissionRepository missionRepository,
+                          EventProducer eventProducer) {
+        this.userRepository = userRepository;
+        this.loginRecordRepository = loginRecordRepository;
+        this.gameRepository = gameRepository;
+        this.gameLaunchRecordRepository = gameLaunchRecordRepository;
+        this.gamesPlayRecordRepository = gamesPlayRecordRepository;
+        this.missionRepository = missionRepository;
+        this.eventProducer = eventProducer;
+    }
+
+    // ── Login ─────────────────────────────────────────────────────────────────
+
+    @CacheEvict(value = "missions", key = "#username")
+    @Transactional
+    public void handleLogin(String username) {
+        User user = findOrCreateUser(username);
+        initMissionsIfAbsent(user.getId());
+
+        LocalDate today = LocalDate.now();
+        if (!loginRecordRepository.existsByUserIdAndLoginDate(user.getId(), today)) {
+            loginRecordRepository.save(new LoginRecord(user.getId(), today));
+        }
+
+        int streak = calculateLoginStreak(user.getId());
+        updateMission(user.getId(), MissionType.LOGIN_3_DAYS, Math.min(streak, 3));
+        checkAndGrantReward(user);
+    }
+
+    // ── LaunchGame ────────────────────────────────────────────────────────────
+
+    @CacheEvict(value = "missions", key = "#username")
+    @Transactional
+    public void handleLaunchGame(String username, Long gameId) {
+        User user = findOrCreateUser(username);
+        gameRepository.findById(gameId)
+                .orElseThrow(() -> new IllegalArgumentException("Game not found: " + gameId));
+        initMissionsIfAbsent(user.getId());
+
+        gameLaunchRecordRepository.save(new GameLaunchRecord(user.getId(), gameId));
+
+        long distinctGames = gameLaunchRecordRepository.countDistinctGamesByUserId(user.getId());
+        updateMission(user.getId(), MissionType.LAUNCH_3_GAMES, (int) Math.min(distinctGames, 3));
+        checkAndGrantReward(user);
+    }
+
+    // ── Play (send MQ, consumer does the heavy lifting) ──────────────────────
+
+    @Transactional
+    public void handlePlay(String username, Long gameId, int score) {
+        User user = findOrCreateUser(username);
+        gameRepository.findById(gameId)
+                .orElseThrow(() -> new IllegalArgumentException("Game not found: " + gameId));
+        initMissionsIfAbsent(user.getId());
+
+        eventProducer.sendPlayEvent(MissionEvent.of(EventType.PLAY, username, user.getId(), gameId, score));
+    }
+
+    // ── Get missions (cached) ─────────────────────────────────────────────────
+
+    @Cacheable(value = "missions", key = "#username")
+    @Transactional(readOnly = true)
+    public MissionCenterResponse getMissions(String username) {
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + username));
+
+        List<MissionView> views = missionRepository.findByUserId(user.getId())
+                .stream()
+                .map(MissionView::from)
+                .toList();
+
+        return new MissionCenterResponse(username, views, user.isRewardGranted(), user.getRewardPoints());
+    }
+
+    // ── Shared: called by consumer after processing a PLAY event ─────────────
+
+    @CacheEvict(value = "missions", key = "#username")
+    @Transactional
+    public void handlePlayEvent(String username, Long userId, Long gameId, int score) {
+        gamesPlayRecordRepository.save(new GamesPlayRecord(userId, gameId, score));
+
+        long sessions = gamesPlayRecordRepository.countByUserId(userId);
+        int totalScore = gamesPlayRecordRepository.sumScoreByUserId(userId);
+
+        // Both conditions must hold: >= 3 sessions AND total score > 1000
+        int progress = (sessions >= 3 && totalScore > 1000) ? 3 : (int) Math.min(sessions, 2);
+        updateMission(userId, MissionType.PLAY_3_SESSIONS_1000, progress);
+
+        User user = userRepository.findById(userId).orElseThrow();
+        checkAndGrantReward(user);
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private User findOrCreateUser(String username) {
+        return userRepository.findByUsername(username)
+                .orElseGet(() -> userRepository.save(new User(username)));
+    }
+
+    private void initMissionsIfAbsent(Long userId) {
+        record MissionDef(MissionType type, int target) {}
+        List<MissionDef> defs = List.of(
+                new MissionDef(MissionType.LOGIN_3_DAYS, 3),
+                new MissionDef(MissionType.LAUNCH_3_GAMES, 3),
+                new MissionDef(MissionType.PLAY_3_SESSIONS_1000, 3));
+
+        for (MissionDef def : defs) {
+            missionRepository.findByUserIdAndMissionType(userId, def.type())
+                    .orElseGet(() -> missionRepository.save(new Mission(userId, def.type(), def.target())));
+        }
+    }
+
+    private void updateMission(Long userId, MissionType type, int newProgress) {
+        missionRepository.findByUserIdAndMissionType(userId, type)
+                .ifPresent(m -> {
+                    m.updateProgress(newProgress);
+                    missionRepository.save(m);
+                });
+    }
+
+    private void checkAndGrantReward(User user) {
+        if (user.isRewardGranted()) return;
+
+        List<Mission> missions = missionRepository.findByUserId(user.getId());
+        boolean allCompleted = missions.size() == 3
+                && missions.stream().allMatch(Mission::isCompleted);
+
+        if (allCompleted) {
+            user.grantReward(REWARD_POINTS);
+            userRepository.save(user);
+        }
+    }
+
+    private int calculateLoginStreak(Long userId) {
+        List<LocalDate> dates = loginRecordRepository
+                .findByUserIdOrderByLoginDateDesc(userId)
+                .stream()
+                .map(LoginRecord::getLoginDate)
+                .toList();
+
+        if (dates.isEmpty() || !dates.get(0).equals(LocalDate.now())) {
+            return 0;
+        }
+
+        int streak = 1;
+        for (int i = 1; i < dates.size(); i++) {
+            if (dates.get(i - 1).minusDays(1).equals(dates.get(i))) {
+                streak++;
+            } else {
+                break;
+            }
+        }
+        return streak;
+    }
+}
