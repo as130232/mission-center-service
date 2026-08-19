@@ -55,6 +55,12 @@ CREATE TABLE IF NOT EXISTS missions (
     UNIQUE KEY uk_user_mission (user_id, mission_type)
 );
 
+-- processed_event: idempotency markers for consumed MQ events (at-least-once dedup)
+CREATE TABLE IF NOT EXISTS processed_event (
+    event_id     VARCHAR(36) PRIMARY KEY,
+    processed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- seed a few games so clients don't have to pre-create them
 INSERT IGNORE INTO games (id, name) VALUES
     (1, 'Golden Dragon Slots'),

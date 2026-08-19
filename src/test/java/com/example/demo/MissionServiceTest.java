@@ -1,6 +1,8 @@
 package com.example.demo;
 
+import com.example.demo.dto.MissionEvent;
 import com.example.demo.entity.*;
+import com.example.demo.enums.EventType;
 import com.example.demo.enums.MissionType;
 import com.example.demo.exception.NotFoundException;
 import com.example.demo.producer.EventProducer;
@@ -23,6 +25,7 @@ import org.mockito.quality.Strictness;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -35,6 +38,7 @@ class MissionServiceTest {
     @Mock GameLaunchRecordRepository gameLaunchRecordRepository;
     @Mock GamesPlayRecordRepository gamesPlayRecordRepository;
     @Mock MissionRepository missionRepository;
+    @Mock ProcessedEventRepository processedEventRepository;
     @Mock EventProducer eventProducer;
 
     @InjectMocks MissionService missionService;
@@ -68,6 +72,7 @@ class MissionServiceTest {
         when(missionRepository.findByUserId(USER_ID))
                 .thenReturn(List.of(loginMission, launchMission, playMission));
         when(missionRepository.save(any(Mission.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(processedEventRepository.existsById(anyString())).thenReturn(false);
     }
 
     // ── Login streak ─────────────────────────────────────────────────────────
@@ -157,7 +162,7 @@ class MissionServiceTest {
         when(gamesPlayRecordRepository.countByUserId(USER_ID)).thenReturn(3L);
         when(gamesPlayRecordRepository.sumScoreByUserId(USER_ID)).thenReturn(900); // under 1000
 
-        missionService.handlePlayEvent(USERNAME, USER_ID, 1L, 300);
+        missionService.handlePlayEvent(playEvent(300));
 
         assertThat(playMission.isCompleted()).isFalse();
     }
@@ -168,7 +173,7 @@ class MissionServiceTest {
         when(gamesPlayRecordRepository.countByUserId(USER_ID)).thenReturn(3L);
         when(gamesPlayRecordRepository.sumScoreByUserId(USER_ID)).thenReturn(1050);
 
-        missionService.handlePlayEvent(USERNAME, USER_ID, 1L, 350);
+        missionService.handlePlayEvent(playEvent(350));
 
         assertThat(playMission.isCompleted()).isTrue();
     }
@@ -179,9 +184,21 @@ class MissionServiceTest {
         when(gamesPlayRecordRepository.countByUserId(USER_ID)).thenReturn(2L);
         when(gamesPlayRecordRepository.sumScoreByUserId(USER_ID)).thenReturn(800);
 
-        missionService.handlePlayEvent(USERNAME, USER_ID, 1L, 400);
+        missionService.handlePlayEvent(playEvent(400));
 
         assertThat(playMission.isCompleted()).isFalse();
+    }
+
+    @Test
+    void handlePlayEvent_duplicateEvent_skippedForIdempotency() {
+        MissionEvent event = playEvent(400);
+        when(processedEventRepository.existsById(event.eventId())).thenReturn(true); // already processed
+
+        missionService.handlePlayEvent(event);
+
+        verify(gamesPlayRecordRepository, never()).save(any());
+        verify(processedEventRepository, never()).save(any());
+        assertThat(playMission.getProgress()).isEqualTo(0);
     }
 
     // ── Reward: idempotency ───────────────────────────────────────────────────
@@ -198,7 +215,7 @@ class MissionServiceTest {
         when(gamesPlayRecordRepository.countByUserId(USER_ID)).thenReturn(3L);
         when(gamesPlayRecordRepository.sumScoreByUserId(USER_ID)).thenReturn(1200);
 
-        missionService.handlePlayEvent(USERNAME, USER_ID, 1L, 400);
+        missionService.handlePlayEvent(playEvent(400));
 
         assertThat(user.getRewardPoints()).isEqualTo(777);
         assertThat(user.isRewardGranted()).isTrue();
@@ -215,7 +232,7 @@ class MissionServiceTest {
         when(gamesPlayRecordRepository.countByUserId(USER_ID)).thenReturn(4L);
         when(gamesPlayRecordRepository.sumScoreByUserId(USER_ID)).thenReturn(1500);
 
-        missionService.handlePlayEvent(USERNAME, USER_ID, 1L, 400);
+        missionService.handlePlayEvent(playEvent(400));
 
         // Still 777, not 1554
         assertThat(user.getRewardPoints()).isEqualTo(777);
@@ -264,5 +281,9 @@ class MissionServiceTest {
 
     private LoginRecord loginRecord(LocalDate date) {
         return new LoginRecord(USER_ID, date);
+    }
+
+    private MissionEvent playEvent(int score) {
+        return MissionEvent.of(EventType.PLAY, USERNAME, USER_ID, 1L, score);
     }
 }

@@ -107,8 +107,9 @@ worse than a clean synchronous version. The lesson is matching complexity to the
 
 ## 8. Known trade-offs / limitations
 
-- **At-least-once MQ delivery**: a redelivered play event would insert a duplicate row and overcount.
-  For this scale it's acceptable; the fix is event-id dedup (see §7.3).
+- **At-least-once MQ delivery**: handled. Each play event carries a UUID `eventId`; the consumer
+  records it in `processed_event` (unique key) within the same transaction as the work and skips
+  already-processed events, so a redelivery can't double-count or double-reward.
 - **Eventual consistency** on the play path (§2).
 - **`brokerIP1 = 127.0.0.1`** in `broker.conf` lets a host-run app reach the dockerized broker; it
   assumes the app runs on the host (see HELP.md §3), not inside the compose network.

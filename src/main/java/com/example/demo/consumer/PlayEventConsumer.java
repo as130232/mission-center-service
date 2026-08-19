@@ -24,9 +24,9 @@ public class PlayEventConsumer implements RocketMQListener<MissionEvent> {
 
     @Override
     public void onMessage(MissionEvent event) {
-        log.info("Received PLAY event: userId={}, gameId={}, score={}",
-                event.userId(), event.gameId(), event.score());
+        log.info("Received PLAY event {}: userId={}, gameId={}, score={}",
+                event.eventId(), event.userId(), event.gameId(), event.score());
 
-        missionService.handlePlayEvent(event.username(), event.userId(), event.gameId(), event.score());
+        missionService.handlePlayEvent(event);
     }
 }

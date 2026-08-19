@@ -28,6 +28,7 @@ public class MissionService {
     private final GameLaunchRecordRepository gameLaunchRecordRepository;
     private final GamesPlayRecordRepository gamesPlayRecordRepository;
     private final MissionRepository missionRepository;
+    private final ProcessedEventRepository processedEventRepository;
     private final EventProducer eventProducer;
 
     public MissionService(UserRepository userRepository,
@@ -36,6 +37,7 @@ public class MissionService {
                           GameLaunchRecordRepository gameLaunchRecordRepository,
                           GamesPlayRecordRepository gamesPlayRecordRepository,
                           MissionRepository missionRepository,
+                          ProcessedEventRepository processedEventRepository,
                           EventProducer eventProducer) {
         this.userRepository = userRepository;
         this.loginRecordRepository = loginRecordRepository;
@@ -43,6 +45,7 @@ public class MissionService {
         this.gameLaunchRecordRepository = gameLaunchRecordRepository;
         this.gamesPlayRecordRepository = gamesPlayRecordRepository;
         this.missionRepository = missionRepository;
+        this.processedEventRepository = processedEventRepository;
         this.eventProducer = eventProducer;
     }
 
@@ -122,14 +125,22 @@ public class MissionService {
 
     // ── Shared: called by consumer after processing a PLAY event ─────────────
 
-    @CacheEvict(value = "missions", key = "#username")
+    @CacheEvict(value = "missions", key = "#event.username()")
     @Transactional
-    public void handlePlayEvent(String username, Long userId, Long gameId, int score) {
+    public void handlePlayEvent(MissionEvent event) {
+        // Idempotency: RocketMQ is at-least-once, so a redelivered event must not double-count.
+        // The marker is written in this same transaction as the work, so they commit together.
+        if (processedEventRepository.existsById(event.eventId())) {
+            log.info("Skipping duplicate PLAY event {}", event.eventId());
+            return;
+        }
+
+        Long userId = event.userId();
         // Lock the user row first: play events are consumed by multiple threads,
         // so this serializes processing per user and keeps the session count accurate.
         User user = userRepository.findByIdForUpdate(userId).orElseThrow();
 
-        gamesPlayRecordRepository.save(new GamesPlayRecord(userId, gameId, score));
+        gamesPlayRecordRepository.save(new GamesPlayRecord(userId, event.gameId(), event.score()));
 
         long sessions = gamesPlayRecordRepository.countByUserId(userId);
         int totalScore = gamesPlayRecordRepository.sumScoreByUserId(userId);
@@ -139,6 +150,8 @@ public class MissionService {
         updateMission(userId, MissionType.PLAY_3_SESSIONS_1000, progress);
 
         checkAndGrantReward(user);
+
+        processedEventRepository.save(new ProcessedEvent(event.eventId()));
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

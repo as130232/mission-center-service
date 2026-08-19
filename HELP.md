@@ -92,6 +92,9 @@ curl -X POST localhost:8080/play -H 'Content-Type: application/json' -d '{"usern
 curl -X POST localhost:8080/play -H 'Content-Type: application/json' -d '{"username":"alice","gameId":3,"score":400}'
 
 # Check progress (play is async — wait 1-2s). All three COMPLETED, rewardPoints = 777.
+# NOTE: on a brand-new environment the very first /play batch can take ~20-30s to be reflected,
+# because the topic is auto-created on first send and the consumer must rebalance onto it.
+# Re-run this after a moment; subsequent events are near-instant.
 curl 'localhost:8080/missions?username=alice'
 ```
 
