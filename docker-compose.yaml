@@ -38,17 +38,22 @@ services:
     environment:
       JAVA_OPT_EXT: "-Xms256m -Xmx256m -Xmn128m"
     command: sh mqnamesrv
+    # 9876 speaks RocketMQ's binary remoting protocol, not HTTP, so probe it with
+    # mqadmin (bundled in the image) instead of curl. Returns 0 as soon as the
+    # namesrv answers, independently of whether any broker has registered yet.
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9876"]
+      test: ["CMD-SHELL", "sh mqadmin clusterList -n localhost:9876 >/dev/null 2>&1"]
       interval: 15s
       timeout: 10s
-      retries: 5
+      retries: 10
+      start_period: 20s
 
   rocketmq-broker:
     image: apache/rocketmq:5.1.4
     container_name: rocketmq-broker
     depends_on:
-      - rocketmq-namesrv
+      rocketmq-namesrv:
+        condition: service_started
     ports:
       - "10911:10911"
       - "10909:10909"
@@ -58,6 +63,16 @@ services:
     volumes:
       - ./broker.conf:/home/rocketmq/rocketmq-5.1.4/conf/broker.conf
     command: sh mqbroker -c /home/rocketmq/rocketmq-5.1.4/conf/broker.conf
+    # Healthy only once broker-a has actually registered with the namesrv. This is
+    # the real readiness gate: `docker compose up -d --wait` blocks on it, so the app
+    # never starts against a cluster that can't yet resolve topic routes. start_period
+    # covers the slow cold start (commit-log allocation + registration) on emulated Docker.
+    healthcheck:
+      test: ["CMD-SHELL", "sh mqadmin clusterList -n rocketmq-namesrv:9876 2>/dev/null | grep -q broker-a"]
+      interval: 15s
+      timeout: 10s
+      retries: 15
+      start_period: 30s
 
   rocketmq-console:
     image: styletang/rocketmq-console-ng:1.0.0

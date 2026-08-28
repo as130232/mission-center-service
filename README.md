@@ -85,8 +85,11 @@ RocketMQ Console	8088
 To start the services:
 
 ```commandline
-docker-compose up -d
+docker compose up -d --wait
 ```
+
+`--wait` blocks until every service is healthy (including the RocketMQ broker registering
+with the namesrv), so the app won't start against a not-yet-ready cluster.
 
 MySQL credentials:
 - User: taskuser

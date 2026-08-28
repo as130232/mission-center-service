@@ -19,9 +19,13 @@ Mission Center Service: a 30-day new-user mission system built with **Spring Boo
 ## 2. Start the infrastructure
 
 ```bash
-docker compose up -d
-docker compose ps        # wait until mysql is (healthy) and the rocketmq containers are Up
+docker compose up -d --wait   # blocks until every service is healthy — including the
+                              # RocketMQ broker registering with the namesrv
 ```
+
+`--wait` holds until the healthchecks pass, so by the time it returns the whole stack is
+ready. This is what prevents the app from starting against a not-yet-ready cluster (which
+otherwise fails with `send request to <...9876> failed` on a fresh/cold start).
 
 | Service | Port / URL |
 |---------|------------|
@@ -32,8 +36,8 @@ docker compose ps        # wait until mysql is (healthy) and the rocketmq contai
 | RocketMQ Console  | http://localhost:8088 |
 
 The schema in `init.sql` is applied automatically on first container start (it also seeds 5 games).
-The RocketMQ broker takes ~20–30s to register with the namesrv; give it a moment before sending
-`/play` requests.
+The RocketMQ broker takes ~20–30s to register with the namesrv on a cold start; `--wait` above
+already blocks for that, so the stack is ready to serve `/play` as soon as the command returns.
 
 > If the DB container already existed and the schema is missing, re-apply it with:
 > `docker exec -i mysql mysql -utaskuser -ptaskpass taskdb < init.sql`
@@ -181,12 +185,14 @@ A second `GET /missions` within the TTL is served straight from Redis without to
   docker exec rocketmq-broker sh mqadmin clusterList -n rocketmq-namesrv:9876   # expect a broker-a row
   ```
 
-  On a fresh `docker compose up -d` the broker occasionally stalls on cold start and never
-  registers (a known RocketMQ quirk on Apple-Silicon/emulated Docker). If the command above shows
-  no broker, just restart it and wait ~15–30s:
+  On a fresh cold start the broker occasionally stalls and never registers (a known RocketMQ
+  quirk on Apple-Silicon/emulated Docker). The broker's healthcheck catches this — `docker
+  compose up -d --wait` will time out instead of returning, and `docker compose ps` shows the
+  broker as `unhealthy` rather than `healthy`. When that happens, restart it and re-wait:
 
   ```bash
   docker compose restart rocketmq-broker
+  docker compose up -d --wait                 # returns once broker-a is registered
   ```
 
 ---
@@ -194,6 +200,6 @@ A second `GET /missions` within the TTL is served straight from Redis without to
 ## 10. Reset local state
 
 ```bash
-docker compose down -v     # stops containers and removes volumes (wipes DB + MQ data)
-docker compose up -d       # fresh start; init.sql re-applied
+docker compose down -v          # stops containers and removes volumes (wipes DB + MQ data)
+docker compose up -d --wait     # fresh start; init.sql re-applied, blocks until the stack is ready
 ```
